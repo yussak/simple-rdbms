@@ -35,9 +35,10 @@
 
 実装と検証の経緯は [PR #10](https://github.com/yussak/simple-rdbms/pull/10) を参照。現在の動作と保証は[永続化の設計](docs/design/persistence.md)と[保存形式](docs/specs/storage-format.md)に記載する。
 
-## B+木インデックス＋主キー検索 WIP🔥
+## B+木インデックス＋主キー検索
 
-- [ ] フルスキャンとインデックス検索の結果が一致する WIP🔥
+- [x] 整数の `id` の等価検索で、フルスキャンとインデックス検索の結果が一致する
+- [x] 索引の構築後は検索で読むページが減ることを確認する
 
 ## WAL＋トランザクション
 

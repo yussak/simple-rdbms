@@ -2,6 +2,8 @@ package engine
 
 import (
 	"fmt"
+
+	"simple-rdbms/index"
 	"simple-rdbms/storage"
 	"simple-rdbms/value"
 )
@@ -15,6 +17,7 @@ type Table struct {
 	Columns    []Column
 	Rows       [][]value.Value
 	relationID int64
+	idIndex    *index.Tree
 }
 
 type Database struct {

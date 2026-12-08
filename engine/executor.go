@@ -142,22 +142,29 @@ func executeSelect(db *Database, statement *parser.SelectStatement) (*Result, er
 		return nil, err
 	}
 
-	if db.store != nil {
-		if statement.Where != nil {
-			if _, err := prepareCondition(table, statement.Where); err != nil {
-				return nil, err
-			}
-		}
-		rows, err := db.readPersistentRows(table)
+	var condition rowCondition
+	if statement.Where != nil {
+		condition, err = prepareCondition(table, statement.Where)
 		if err != nil {
 			return nil, err
 		}
-		table = &Table{Columns: table.Columns, Rows: rows}
+	}
+	rows := table.Rows
+	if db.store != nil {
+		rows, err = db.selectPersistentRows(table, condition)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	matchedRows, err := filterRows(table, statement.Where)
-	if err != nil {
-		return nil, err
+	matchedRows := rows
+	if condition != nil {
+		matchedRows = nil
+		for _, row := range rows {
+			if condition.matches(row) {
+				matchedRows = append(matchedRows, row)
+			}
+		}
 	}
 
 	if len(statement.Columns) == 1 && statement.Columns[0] == "*" {
@@ -176,18 +183,18 @@ func executeSelect(db *Database, statement *parser.SelectStatement) (*Result, er
 		return nil, err
 	}
 
-	var rows [][]value.Value
+	var projectedRows [][]value.Value
 	for _, row := range matchedRows {
 		var picked []value.Value
 		for _, idx := range indices {
 			picked = append(picked, row[idx])
 		}
-		rows = append(rows, picked)
+		projectedRows = append(projectedRows, picked)
 	}
 
 	return &Result{
 		Columns: statement.Columns,
-		Rows:    rows,
+		Rows:    projectedRows,
 	}, nil
 }
 
