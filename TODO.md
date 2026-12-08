@@ -33,7 +33,7 @@
 - [x] DBを閉じて開き直したあとも、複数テーブル・複数ページでCREATE・INSERT・DELETEの結果を確認できるようにする。
 - [x] 行サイズの境界、途中で切れたファイル、行の位置の重複、ファイル不在を結合テストで確認する。
 
-実装と検証の経緯は [PR #10](https://github.com/yussak/simple-rdbms/pull/10) と[学習メモ](docs/notes/persistence-learning.md)を参照。現在の動作と保証は[永続化の設計](docs/design/persistence.md)と[保存形式](docs/specs/storage-format.md)に記載する。
+実装と検証の経緯は [PR #10](https://github.com/yussak/simple-rdbms/pull/10) を参照。現在の動作と保証は[永続化の設計](docs/design/persistence.md)と[保存形式](docs/specs/storage-format.md)に記載する。
 
 ## B+木インデックス＋主キー検索
 
