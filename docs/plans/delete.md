@@ -1,6 +1,6 @@
 # DELETE句の実装方針
 
-レキサー → パーサー → 実行器の順に実装・検証済み。以下に対応範囲と実装手順を記録する。
+この文書は、メモリDBにDELETEを導入したときの実装記録。本文の実装手順と当時の検討事項はメモリDBを対象とする。永続DBのDELETEの流れは[永続化の設計](../design/persistence.md#sql実行から保存まで)、書き込みとエラー時の保証は[保存形式](../specs/storage-format.md#書き込みと保証)を参照する。
 
 ## 対応する振る舞い
 
@@ -48,7 +48,7 @@ filterRows は一致した行を取得するための関数なので、DELETE �
 - [x] 失敗前後のデータを比較し、一切変更されないことを確認する。
 - [x] CREATE → INSERT → DELETE → SELECT、および削除後の再 INSERT を結合テストで確認する。
 - [x] 既存の SELECT 結果を DELETE が書き換えないことを確認する。
-- [x] 実装に合わせて README、AGENTS.md、docs/todo.md を更新する。
+- [x] 実装に合わせて README、AGENTS.md、TODO.md を更新する。
 - [x] gofmt、go test -v ./...、go build -buildvcs=false ./...、go vet ./... を実行する。
 
 今回の実行器の中心は「条件全体の検証 → 残す行の収集 → 置き換え」。
