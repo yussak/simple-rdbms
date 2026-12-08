@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,8 +15,9 @@ var controlMagic = [8]byte{'S', 'R', 'D', 'B', 'M', 'S', '0', '1'}
 
 // Store は1つのDBディレクトリを扱う。各操作でファイルを開き、更新後に同期する。
 type Store struct {
-	path   string
-	closed bool
+	path          string
+	closed        bool
+	readPageCount uint64
 }
 
 func Open(path string) (*Store, error) {
@@ -109,13 +109,107 @@ func (s *Store) CreateRelation(id int64) error {
 	return syncDir(filepath.Join(s.path, "relations"))
 }
 
-func (s *Store) ReadAll(id int64) (rows [][]byte, retErr error) {
-	if err := s.checkOpen(); err != nil {
+func (s *Store) ReadAll(id int64) ([][]byte, error) {
+	var rows [][]byte
+	err := s.ScanRows(id, func(_ RowLocation, row []byte) error {
+		rows = append(rows, row)
+		return nil
+	})
+	if err != nil {
 		return nil, err
+	}
+	return rows, nil
+}
+
+// RowLocation は1つのテーブルファイル内での行の位置を表す。
+// ページ番号と、そのページ内の項目識別子の番号は0から数える。
+type RowLocation struct {
+	Page int64
+	Slot int
+}
+
+// ScanRows は物理順に読み、削除されていない行の位置と内容を渡す。
+func (s *Store) ScanRows(id int64, visit func(RowLocation, []byte) error) error {
+	return s.withReadRelation(id, func(f *os.File, pageCount int64) error {
+		for number := range pageCount {
+			page, err := s.readRelationPage(f, id, number)
+			if err != nil {
+				return err
+			}
+			for slot := range page.slotCount() {
+				if page.slotDeleted(slot) {
+					continue
+				}
+				if err := visit(RowLocation{Page: number, Slot: slot}, page.copyRow(slot)); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// ReadRowsAt は指定された位置の行を順番どおりに返す。
+// 同じページが続く場合は1回だけ読み込む。
+func (s *Store) ReadRowsAt(id int64, locations []RowLocation) ([][]byte, error) {
+	var rows [][]byte
+	err := s.withReadRelation(id, func(f *os.File, pageCount int64) error {
+		var page *Page
+		current := int64(-1)
+		for _, location := range locations {
+			if location.Page < 0 || location.Page >= pageCount {
+				return fmt.Errorf("relation %d のページ番号 %d が範囲外です", id, location.Page)
+			}
+			if location.Page != current {
+				var err error
+				page, err = s.readRelationPage(f, id, location.Page)
+				if err != nil {
+					return err
+				}
+				current = location.Page
+			}
+			if location.Slot < 0 || location.Slot >= page.slotCount() {
+				return fmt.Errorf("relation %d のページ %d に項目識別子 %d がありません", id, current, location.Slot)
+			}
+			if page.slotDeleted(location.Slot) {
+				continue
+			}
+			rows = append(rows, page.copyRow(location.Slot))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// ReadPageCount は行の走査と位置指定読み出しで読み込んだページの累計を返す。
+// OSのキャッシュを含み、物理ディスクへのアクセス回数とは異なる。
+func (s *Store) ReadPageCount() uint64 {
+	return s.readPageCount
+}
+
+func (s *Store) readRelationPage(f *os.File, id, number int64) (*Page, error) {
+	var buf [PageSize]byte
+	if _, err := f.ReadAt(buf[:], number*PageSize); err != nil {
+		return nil, fmt.Errorf("relation %d のページ %d を読めません: %w", id, number, err)
+	}
+	s.readPageCount++
+	page, err := ParsePage(buf[:])
+	if err != nil {
+		return nil, fmt.Errorf("relation %d のページ %d: %w", id, number, err)
+	}
+	return page, nil
+}
+
+func (s *Store) withReadRelation(id int64, read func(*os.File, int64) error) (retErr error) {
+	if err := s.checkOpen(); err != nil {
+		return err
 	}
 	f, err := os.Open(s.relationPath(id))
 	if err != nil {
-		return nil, fmt.Errorf("relation %d を開けません: %w", id, err)
+		return fmt.Errorf("relation %d を開けません: %w", id, err)
 	}
 	defer func() {
 		if err := f.Close(); err != nil {
@@ -124,23 +218,12 @@ func (s *Store) ReadAll(id int64) (rows [][]byte, retErr error) {
 	}()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("relation %d を調べられません: %w", id, err)
+		return fmt.Errorf("relation %d を調べられません: %w", id, err)
 	}
-	if info.Size()%PageSize != 0 {
-		return nil, fmt.Errorf("relation %d のサイズがページ長の倍数ではありません", id)
+	if !info.Mode().IsRegular() || info.Size()%PageSize != 0 {
+		return fmt.Errorf("relation %d のファイル形式が不正です", id)
 	}
-	buf := make([]byte, PageSize)
-	for offset := int64(0); offset < info.Size(); offset += PageSize {
-		if _, err := io.ReadFull(f, buf); err != nil {
-			return nil, fmt.Errorf("relation %d のページを読めません: %w", id, err)
-		}
-		page, err := ParsePage(buf)
-		if err != nil {
-			return nil, fmt.Errorf("relation %d のページ %d: %w", id, offset/PageSize, err)
-		}
-		rows = append(rows, page.Rows()...)
-	}
-	return rows, nil
+	return read(f, info.Size()/PageSize)
 }
 
 // ValidateRelation は行を読み込まず、ファイルの存在とページ長を確認する。

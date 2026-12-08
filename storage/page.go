@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 )
@@ -88,33 +89,35 @@ func (p *Page) Append(row []byte) error {
 }
 
 func (p *Page) Rows() [][]byte {
-	lower, _ := p.bounds()
-	rows := make([][]byte, 0, (lower-headerSize)/slotSize)
-	for i := 0; i < (lower-headerSize)/slotSize; i++ {
+	rows := make([][]byte, 0, p.slotCount())
+	for i := range p.slotCount() {
 		if p.slotDeleted(i) {
 			continue
 		}
-		offset, length := p.slot(i)
-		row := make([]byte, length)
-		copy(row, p.data[offset:offset+length])
-		rows = append(rows, row)
+		rows = append(rows, p.copyRow(i))
 	}
 	return rows
+}
+
+func (p *Page) slotCount() int {
+	lower, _ := p.bounds()
+	return (lower - headerSize) / slotSize
+}
+
+func (p *Page) copyRow(slot int) []byte {
+	offset, length := p.slot(slot)
+	return bytes.Clone(p.data[offset : offset+length])
 }
 
 // MarkDeleted は条件に合う行の項目識別子に削除フラグを立てる。
 // 条件の評価が失敗した場合は、このページを変更しない。
 func (p *Page) MarkDeleted(match func([]byte) (bool, error)) (int, error) {
-	lower, _ := p.bounds()
 	var targets []int
-	for i := 0; i < (lower-headerSize)/slotSize; i++ {
+	for i := range p.slotCount() {
 		if p.slotDeleted(i) {
 			continue
 		}
-		offset, length := p.slot(i)
-		row := make([]byte, length)
-		copy(row, p.data[offset:offset+length])
-		matched, err := match(row)
+		matched, err := match(p.copyRow(i))
 		if err != nil {
 			return 0, err
 		}
