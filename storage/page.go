@@ -39,11 +39,17 @@ func ParsePage(data []byte) (*Page, error) {
 	if lower < headerSize || (lower-headerSize)%slotSize != 0 || upper < lower || upper > PageSize {
 		return nil, fmt.Errorf("ページの空き領域境界が不正です")
 	}
+	// 行はページ末尾から隙間なく追加され、削除後も同じ位置に残る。
+	end := PageSize
 	for i := 0; i < (lower-headerSize)/slotSize; i++ {
 		offset, length := p.slot(i)
-		if length == 0 || offset < upper || offset+length > PageSize {
+		if length == 0 || offset < upper || offset+length != end {
 			return nil, fmt.Errorf("ページの項目識別子 %d が不正です", i)
 		}
+		end = offset
+	}
+	if end != upper {
+		return nil, fmt.Errorf("ページの行本体の先頭が不正です")
 	}
 	return p, nil
 }

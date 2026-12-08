@@ -17,4 +17,4 @@ SELECT の WHERE は比較演算子・AND / OR・括弧に対応し、フルス�
 CREATE の型名は実行器で内部型に変換し、SELECT は値と型を保持して返す。
 INSERT は単一行・全列に対応し、列の定義順に型付きの値を保存する。
 テーブル不在・列数不一致・型不一致はエラーとし、失敗時は既存データを変更しない。暗黙の型変換は行わない。
-`engine.OpenDatabase(path)` はDBディレクトリを開き、なければ作る。CREATE / INSERT / SELECT / DELETE の結果は、閉じて開き直した後も読み出せる。`NewDatabase()` は従来どおりメモリDBを作る。SQL入力用CLIと、クラッシュ後の復旧は未実装。実装状況は [TODO.md](TODO.md)、構成は[永続化の設計](docs/design/persistence.md)、バイト配置は[保存形式 v1](docs/specs/storage-format.md)、型の設計は [ADR 0003](docs/adr/0003-typed-values-and-columns.md) に記載する。
+`engine.OpenDatabase(path)` はDBディレクトリを開き、なければ作る。正常に閉じて開き直した後も、CREATE・INSERT・DELETEの結果をSELECTで確認できる。永続DBは、読んだファイルに形式上の不整合を検出した場合やI/Oに失敗した場合にエラーを返す。`NewDatabase()` はメモリDBを作る。SQL入力用CLIとクラッシュ後の復旧は今後の開発項目とする。実装状況は [TODO.md](TODO.md)、構成は[永続化の設計](docs/design/persistence.md)、バイト配置とエラー時の扱いは[保存形式 v1](docs/specs/storage-format.md)、型の設計は [ADR 0003](docs/adr/0003-typed-values-and-columns.md) に記載する。
