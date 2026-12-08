@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"simple-rdbms/storage"
 	"simple-rdbms/value"
 )
 
@@ -12,16 +11,12 @@ type Column struct {
 }
 
 type Table struct {
-	Columns    []Column
-	Rows       [][]value.Value
-	relationID int64
+	Columns []Column
+	Rows    [][]value.Value
 }
 
 type Database struct {
-	tables         map[string]*Table
-	store          *storage.Store
-	closed         bool
-	nextRelationID int64
+	tables map[string]*Table
 }
 
 func NewDatabase() *Database {
@@ -33,9 +28,6 @@ func (db *Database) AddTable(name string, table *Table) {
 }
 
 func (db *Database) GetTable(name string) (*Table, error) {
-	if db.closed {
-		return nil, fmt.Errorf("DBは既に閉じています")
-	}
 	t, ok := db.tables[name]
 	if !ok {
 		return nil, fmt.Errorf("テーブル %q が見つかりません", name)
