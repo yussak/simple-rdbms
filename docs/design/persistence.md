@@ -11,7 +11,9 @@
 | 固定長ページと行の位置を示す項目識別子 | 可変長の行をページ単位で読み書きする構造を学べる。初版の行は1ページ内に収め、長い値の退避は後続で扱う。 |
 | DELETEの削除フラグ | 行本体を移動せずに削除結果を保存できる。削除済みの領域は再利用せず、可視性と領域回収はMVCCやVACUUMを検討するときに設計する。 |
 
-ファイル構成を決めたときの経緯と代替案は [ADR 0004](../adr/0004-persistence-relations-and-catalogs.md) に記録している。参考資料は [PostgreSQLのファイル構成](https://www.postgresql.org/docs/current/storage-file-layout.html)、[システムカタログ](https://www.postgresql.org/docs/current/catalogs.html)、[ページ構成](https://www.postgresql.org/docs/current/storage-page-layout.html)。
+DB全体を1ファイルに収める案には、管理するファイルを減らせる利点があった。テーブルごとのファイルと内部カタログを対応づける仕組みを学ぶため、テーブル別ファイルを採用した。
+
+参考資料は [PostgreSQLのファイル構成](https://www.postgresql.org/docs/current/storage-file-layout.html)、[システムカタログ](https://www.postgresql.org/docs/current/catalogs.html)、[ページ構成](https://www.postgresql.org/docs/current/storage-page-layout.html)。
 
 ## SQL実行から保存まで
 
