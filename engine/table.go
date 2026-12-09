@@ -18,6 +18,7 @@ type Table struct {
 	Rows       [][]value.Value
 	relationID int64
 	idIndex    *index.Tree
+	idIndexEnd storage.RelationEnd
 }
 
 type Database struct {

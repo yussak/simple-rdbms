@@ -84,6 +84,40 @@ func TestIndexedSelectAfterInsertDeleteAndReopen(t *testing.T) {
 	check(reopened, "second", "third")
 }
 
+func TestIndexedSelectAfterUpdatesFromAnotherHandle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db")
+	reader, err := OpenDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	executeIndexTestSQL(t, reader, "CREATE TABLE notes (id INT, body TEXT);")
+	body := strings.Repeat("x", 4500)
+	executeIndexTestSQL(t, reader, fmt.Sprintf("INSERT INTO notes VALUES (1, '%s');", body))
+
+	writer, err := OpenDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	check := func(step string, count int) {
+		t.Helper()
+		indexed := executeIndexTestSQL(t, reader, indexQuery)
+		scanned := executeIndexTestSQL(t, reader, fullScanQuery)
+		if !reflect.DeepEqual(indexed, scanned) || len(scanned.Rows) != count {
+			t.Fatalf("%s: 索引=%+v、全件走査=%+v、期待=%d件", step, indexed, scanned, count)
+		}
+	}
+
+	check("更新前", 0)
+	executeIndexTestSQL(t, writer, "INSERT INTO notes VALUES (42, 'same page');")
+	check("既存ページへの追加後", 1)
+	executeIndexTestSQL(t, writer, fmt.Sprintf("INSERT INTO notes VALUES (42, '%s');", body))
+	check("ページを増やす追加後", 2)
+	executeIndexTestSQL(t, writer, "DELETE FROM notes WHERE id = 42;")
+	check("削除後", 0)
+}
+
 func BenchmarkIDEquality(b *testing.B) {
 	db := openIndexTestDB(b, 256)
 	executeIndexTestSQL(b, db, indexQuery)

@@ -128,6 +128,29 @@ type RowLocation struct {
 	Slot int
 }
 
+// RelationEnd はファイルのページ数と末尾ページのヘッダーを記録する。
+type RelationEnd struct {
+	pageCount int64
+	header    [headerSize]byte
+}
+
+// RelationEnd は行の追加を検出するための末尾情報を返す。
+// 追加はページ数を増やすか、末尾ページの項目領域を伸ばす。
+func (s *Store) RelationEnd(id int64) (RelationEnd, error) {
+	var end RelationEnd
+	err := s.withReadRelation(id, func(f *os.File, pageCount int64) error {
+		end.pageCount = pageCount
+		if pageCount == 0 {
+			return nil
+		}
+		if _, err := f.ReadAt(end.header[:], (pageCount-1)*PageSize); err != nil {
+			return fmt.Errorf("relation %d の末尾ページのヘッダーを読めません: %w", id, err)
+		}
+		return nil
+	})
+	return end, err
+}
+
 // ScanRows は物理順に読み、削除されていない行の位置と内容を渡す。
 func (s *Store) ScanRows(id int64, visit func(RowLocation, []byte) error) error {
 	return s.withReadRelation(id, func(f *os.File, pageCount int64) error {
@@ -185,7 +208,7 @@ func (s *Store) ReadRowsAt(id int64, locations []RowLocation) ([][]byte, error) 
 }
 
 // ReadPageCount は行の走査と位置指定読み出しで読み込んだページの累計を返す。
-// OSのキャッシュを含み、物理ディスクへのアクセス回数とは異なる。
+// ヘッダーのみの読み込みは含まない。OSのキャッシュを含み、物理ディスクへのアクセス回数とは異なる。
 func (s *Store) ReadPageCount() uint64 {
 	return s.readPageCount
 }

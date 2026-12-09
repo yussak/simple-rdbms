@@ -183,8 +183,12 @@ func (db *Database) selectPersistentRows(table *Table, condition rowCondition) (
 
 	types := table.columnTypes()
 	key := comparison.value.Int
-	if table.idIndex == nil {
-		// 最初の検索では1回の走査で索引を作り、検索結果も集める。
+	end, err := db.store.RelationEnd(table.relationID)
+	if err != nil {
+		return nil, err
+	}
+	if table.idIndex == nil || table.idIndexEnd != end {
+		// 初回や別ハンドルから行が追加された後は、1回の走査で索引と結果を作る。
 		var tree index.Tree
 		var matches [][]value.Value
 		err := db.store.ScanRows(table.relationID, func(location storage.RowLocation, raw []byte) error {
@@ -203,9 +207,11 @@ func (db *Database) selectPersistentRows(table *Table, condition rowCondition) (
 			return nil, err
 		}
 		table.idIndex = &tree
+		table.idIndexEnd = end
 		return matches, nil
 	}
 
+	// 別ハンドルが削除した行は、位置指定で読み出す際に削除フラグで除く。
 	raw, err := db.store.ReadRowsAt(table.relationID, table.idIndex.Lookup(key))
 	if err != nil {
 		return nil, err
