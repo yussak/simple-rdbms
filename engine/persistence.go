@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 
+	"simple-rdbms/index"
+	"simple-rdbms/parser"
 	"simple-rdbms/storage"
 	"simple-rdbms/value"
 )
@@ -151,42 +153,95 @@ func (db *Database) createPersistentTable(name string, columns []Column) error {
 }
 
 func (db *Database) insertPersistentRow(table *Table, values []value.Value) error {
-	types := make([]value.Type, len(table.Columns))
-	for i, col := range table.Columns {
-		types[i] = col.Type
-	}
-	row, err := storage.EncodeRow(types, values)
+	row, err := storage.EncodeRow(table.columnTypes(), values)
 	if err != nil {
 		return err
 	}
+	// I/O エラーでもファイルが変わる可能性があるので、書き込む前に索引を破棄する。
+	table.idIndex = nil
 	return db.store.Append(table.relationID, row)
 }
 
-func (db *Database) readPersistentRows(table *Table) ([][]value.Value, error) {
+func (table *Table) columnTypes() []value.Type {
 	types := make([]value.Type, len(table.Columns))
 	for i, col := range table.Columns {
 		types[i] = col.Type
 	}
-	rawRows, err := db.store.ReadAll(table.relationID)
+	return types
+}
+
+func (db *Database) selectPersistentRows(table *Table, condition rowCondition) ([][]value.Value, error) {
+	comparison, ok := condition.(*comparisonCondition)
+	if !ok || comparison.operator != parser.ComparisonEqual ||
+		comparison.value.Type != value.TypeInt || table.Columns[comparison.columnIndex].Name != "id" {
+		raw, err := db.store.ReadAll(table.relationID)
+		if err != nil {
+			return nil, err
+		}
+		return decodePersistentRows(table.columnTypes(), raw)
+	}
+
+	types := table.columnTypes()
+	key := comparison.value.Int
+	end, err := db.store.RelationEnd(table.relationID)
 	if err != nil {
 		return nil, err
 	}
+	if table.idIndex == nil || table.idIndexEnd != end {
+		// 初回や別ハンドルから行が追加された後は、1回の走査で索引と結果を作る。
+		var tree index.Tree
+		var matches [][]value.Value
+		err := db.store.ScanRows(table.relationID, func(location storage.RowLocation, raw []byte) error {
+			row, err := decodePersistentRow(types, raw)
+			if err != nil {
+				return err
+			}
+			id := row[comparison.columnIndex].Int
+			tree.Insert(id, location)
+			if id == key {
+				matches = append(matches, row)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		table.idIndex = &tree
+		table.idIndexEnd = end
+		return matches, nil
+	}
+
+	// 別ハンドルが削除した行は、位置指定で読み出す際に削除フラグで除く。
+	raw, err := db.store.ReadRowsAt(table.relationID, table.idIndex.Lookup(key))
+	if err != nil {
+		return nil, err
+	}
+	return decodePersistentRows(types, raw)
+}
+
+func decodePersistentRows(types []value.Type, rawRows [][]byte) ([][]value.Value, error) {
 	rows := make([][]value.Value, 0, len(rawRows))
 	for _, raw := range rawRows {
-		row, err := storage.DecodeRow(types, raw)
+		row, err := decodePersistentRow(types, raw)
 		if err != nil {
-			return nil, fmt.Errorf("テーブルの行が不正です: %w", err)
+			return nil, err
 		}
 		rows = append(rows, row)
 	}
 	return rows, nil
 }
 
-func (db *Database) deletePersistentRows(table *Table, condition rowCondition) error {
-	types := make([]value.Type, len(table.Columns))
-	for i, col := range table.Columns {
-		types[i] = col.Type
+func decodePersistentRow(types []value.Type, raw []byte) ([]value.Value, error) {
+	row, err := storage.DecodeRow(types, raw)
+	if err != nil {
+		return nil, fmt.Errorf("テーブルの行が不正です: %w", err)
 	}
+	return row, nil
+}
+
+func (db *Database) deletePersistentRows(table *Table, condition rowCondition) error {
+	types := table.columnTypes()
+	table.idIndex = nil
 	_, err := db.store.DeleteWhere(table.relationID, func(raw []byte) (bool, error) {
 		row, err := storage.DecodeRow(types, raw)
 		if err != nil {

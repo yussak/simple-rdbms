@@ -120,20 +120,3 @@ func prepareCondition(table *Table, condition parser.Condition) (rowCondition, e
 		return nil, fmt.Errorf("不正な WHERE 条件: %T", condition)
 	}
 }
-
-func filterRows(table *Table, condition parser.Condition) ([][]value.Value, error) {
-	if condition == nil {
-		return table.Rows, nil
-	}
-	prepared, err := prepareCondition(table, condition)
-	if err != nil {
-		return nil, err
-	}
-	var matchedRows [][]value.Value
-	for _, row := range table.Rows {
-		if prepared.matches(row) {
-			matchedRows = append(matchedRows, row)
-		}
-	}
-	return matchedRows, nil
-}
